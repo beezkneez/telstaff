@@ -251,16 +251,22 @@ export function initCron(): void {
   // Use America/Edmonton timezone so DST is handled automatically
   const tz = "America/Edmonton";
 
-  // 6:30 AM MT (pre-shift)
-  cron.schedule("30 6 * * *", () => {
-    console.log("[cron] Running 6:30 AM scrape...");
-    runNightlyScrape().catch((err) => console.error("[cron] 6:30 AM error:", err));
+  // 3:00 AM MT (full overnight scrape — 27 days × 4 platoons, OTWP history, enrichment)
+  cron.schedule("0 3 * * *", () => {
+    console.log("[cron] Running 3 AM full scrape...");
+    runNightlyScrape().catch((err) => console.error("[cron] 3 AM error:", err));
   }, { timezone: tz });
 
-  // 7:00 AM MT (shift start)
+  // 6:30 AM MT (targeted — today's day shift, pre-shift)
+  cron.schedule("30 6 * * *", () => {
+    console.log("[cron] Running 6:30 AM day-shift scrape...");
+    runTodayShiftScrape("day").catch((err) => console.error("[cron] 6:30 AM error:", err));
+  }, { timezone: tz });
+
+  // 7:00 AM MT (targeted — today's day shift, shift start)
   cron.schedule("0 7 * * *", () => {
-    console.log("[cron] Running 7 AM scrape...");
-    runNightlyScrape().catch((err) => console.error("[cron] 7 AM error:", err));
+    console.log("[cron] Running 7 AM day-shift scrape...");
+    runTodayShiftScrape("day").catch((err) => console.error("[cron] 7 AM error:", err));
   }, { timezone: tz });
 
   // 8:00 AM MT (targeted — today's day shift, post-arrival book-offs)
@@ -269,28 +275,16 @@ export function initCron(): void {
     runTodayShiftScrape("day").catch((err) => console.error("[cron] 8 AM error:", err));
   }, { timezone: tz });
 
-  // 10:00 AM MT (mid-morning update)
-  cron.schedule("0 10 * * *", () => {
-    console.log("[cron] Running 10 AM scrape...");
-    runNightlyScrape().catch((err) => console.error("[cron] 10 AM error:", err));
-  }, { timezone: tz });
-
-  // 1:00 PM MT (afternoon update)
-  cron.schedule("0 13 * * *", () => {
-    console.log("[cron] Running 1 PM scrape...");
-    runNightlyScrape().catch((err) => console.error("[cron] 1 PM error:", err));
-  }, { timezone: tz });
-
-  // 4:30 PM MT (pre-shift)
+  // 4:30 PM MT (targeted — tonight's night shift, pre-shift)
   cron.schedule("30 16 * * *", () => {
-    console.log("[cron] Running 4:30 PM scrape...");
-    runNightlyScrape().catch((err) => console.error("[cron] 4:30 PM error:", err));
+    console.log("[cron] Running 4:30 PM night-shift scrape...");
+    runTodayShiftScrape("night").catch((err) => console.error("[cron] 4:30 PM error:", err));
   }, { timezone: tz });
 
-  // 5:00 PM MT (shift start)
+  // 5:00 PM MT (targeted — tonight's night shift, shift start)
   cron.schedule("0 17 * * *", () => {
-    console.log("[cron] Running 5 PM scrape...");
-    runNightlyScrape().catch((err) => console.error("[cron] 5 PM error:", err));
+    console.log("[cron] Running 5 PM night-shift scrape...");
+    runTodayShiftScrape("night").catch((err) => console.error("[cron] 5 PM error:", err));
   }, { timezone: tz });
 
   // 6:00 PM MT (targeted — tonight's night shift, post-arrival book-offs)
@@ -299,7 +293,7 @@ export function initCron(): void {
     runTodayShiftScrape("night").catch((err) => console.error("[cron] 6 PM error:", err));
   }, { timezone: tz });
 
-  console.log("[cron] Scheduled: 6:30 AM, 7 AM, 8 AM (day), 10 AM, 1 PM, 4:30 PM, 5 PM, 6 PM (night) (America/Edmonton)");
+  console.log("[cron] Scheduled: 3 AM (full), 6:30/7/8 AM (day), 4:30/5/6 PM (night) (America/Edmonton)");
 
   // Run immediately on startup if no recent data
   setTimeout(() => {
