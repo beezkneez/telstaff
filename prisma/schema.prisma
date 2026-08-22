@@ -96,13 +96,15 @@ model CallInHistory {
 model OTWPCache {
   id                String   @id @default(cuid())
   date              DateTime @db.Date
-  platoon           String   // the on-shift platoon being checked
+  platoon           String   // the on-shift platoon being checked (the one that NEEDED the OT)
   shift             String   // "day" or "night"
+  code              String   @default("OTWP") // overtime code — "OTWP" or "OTNP"
   count             Int
   scrapedAt         DateTime @default(now())
 
-  @@unique([date, platoon, shift])
+  @@unique([date, platoon, shift, code])
   @@index([date])
+  @@index([code, date])
 }
 
 model ShiftNote {

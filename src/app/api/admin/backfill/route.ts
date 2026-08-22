@@ -95,20 +95,20 @@ export async function POST() {
             if (r.dayShiftPlatoon && r.dayShiftCount >= 0) {
               await prisma.oTWPCache.upsert({
                 where: {
-                  date_platoon_shift: { date: dateObj, platoon: r.dayShiftPlatoon, shift: "day" },
+                  date_platoon_shift_code: { date: dateObj, platoon: r.dayShiftPlatoon, shift: "day", code: "OTWP" },
                 },
                 update: { count: r.dayShiftCount, scrapedAt: new Date() },
-                create: { date: dateObj, platoon: r.dayShiftPlatoon, shift: "day", count: r.dayShiftCount },
+                create: { date: dateObj, platoon: r.dayShiftPlatoon, shift: "day", code: "OTWP", count: r.dayShiftCount },
               });
             }
 
             if (r.nightShiftPlatoon && r.nightShiftCount >= 0) {
               await prisma.oTWPCache.upsert({
                 where: {
-                  date_platoon_shift: { date: dateObj, platoon: r.nightShiftPlatoon, shift: "night" },
+                  date_platoon_shift_code: { date: dateObj, platoon: r.nightShiftPlatoon, shift: "night", code: "OTWP" },
                 },
                 update: { count: r.nightShiftCount, scrapedAt: new Date() },
-                create: { date: dateObj, platoon: r.nightShiftPlatoon, shift: "night", count: r.nightShiftCount },
+                create: { date: dateObj, platoon: r.nightShiftPlatoon, shift: "night", code: "OTWP", count: r.nightShiftCount },
               });
             }
 

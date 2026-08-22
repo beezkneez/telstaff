@@ -68,19 +68,21 @@ export async function GET(req: Request) {
       const dateObj = new Date(entry.date + "T00:00:00Z");
       const dayCache = await prisma.oTWPCache.findUnique({
         where: {
-          date_platoon_shift: {
+          date_platoon_shift_code: {
             date: dateObj,
             platoon: entry.dayShiftPlatoon,
             shift: "day",
+            code: "OTWP",
           },
         },
       });
       const nightCache = await prisma.oTWPCache.findUnique({
         where: {
-          date_platoon_shift: {
+          date_platoon_shift_code: {
             date: dateObj,
             platoon: entry.nightShiftPlatoon,
             shift: "night",
+            code: "OTWP",
           },
         },
       });
@@ -157,10 +159,11 @@ export async function GET(req: Request) {
       if (r.dayShiftPlatoon) {
         await prisma.oTWPCache.upsert({
           where: {
-            date_platoon_shift: {
+            date_platoon_shift_code: {
               date: dateObj,
               platoon: r.dayShiftPlatoon,
               shift: "day",
+              code: "OTWP",
             },
           },
           update: { count: r.dayShiftCount, scrapedAt: new Date() },
@@ -168,6 +171,7 @@ export async function GET(req: Request) {
             date: dateObj,
             platoon: r.dayShiftPlatoon,
             shift: "day",
+            code: "OTWP",
             count: r.dayShiftCount,
           },
         });
@@ -175,10 +179,11 @@ export async function GET(req: Request) {
       if (r.nightShiftPlatoon) {
         await prisma.oTWPCache.upsert({
           where: {
-            date_platoon_shift: {
+            date_platoon_shift_code: {
               date: dateObj,
               platoon: r.nightShiftPlatoon,
               shift: "night",
+              code: "OTWP",
             },
           },
           update: { count: r.nightShiftCount, scrapedAt: new Date() },
@@ -186,6 +191,7 @@ export async function GET(req: Request) {
             date: dateObj,
             platoon: r.nightShiftPlatoon,
             shift: "night",
+            code: "OTWP",
             count: r.nightShiftCount,
           },
         });

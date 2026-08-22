@@ -96,13 +96,17 @@ async function scrapeAndCacheOTWP(
       const r = results[0];
       const dateObj = new Date(date + "T00:00:00Z");
 
+      // The nightly scrape only ever searches OTWP, so it writes OTWP rows explicitly.
+      // OTNP history comes from scripts/backfill-ot.mjs; if this cron is ever extended
+      // to scrape OTNP too, add a second upsert with code: "OTNP".
       if (r.dayShiftCount >= 0 && shifts.dayShift) {
         await prisma.oTWPCache.upsert({
           where: {
-            date_platoon_shift: {
+            date_platoon_shift_code: {
               date: dateObj,
               platoon: shifts.dayShift,
               shift: "day",
+              code: "OTWP",
             },
           },
           update: { count: r.dayShiftCount, scrapedAt: new Date() },
@@ -110,6 +114,7 @@ async function scrapeAndCacheOTWP(
             date: dateObj,
             platoon: shifts.dayShift,
             shift: "day",
+            code: "OTWP",
             count: r.dayShiftCount,
           },
         });
@@ -118,10 +123,11 @@ async function scrapeAndCacheOTWP(
       if (r.nightShiftCount >= 0 && shifts.nightShift) {
         await prisma.oTWPCache.upsert({
           where: {
-            date_platoon_shift: {
+            date_platoon_shift_code: {
               date: dateObj,
               platoon: shifts.nightShift,
               shift: "night",
+              code: "OTWP",
             },
           },
           update: { count: r.nightShiftCount, scrapedAt: new Date() },
@@ -129,6 +135,7 @@ async function scrapeAndCacheOTWP(
             date: dateObj,
             platoon: shifts.nightShift,
             shift: "night",
+            code: "OTWP",
             count: r.nightShiftCount,
           },
         });

@@ -122,8 +122,12 @@ export async function GET(req: Request) {
     for (const detail of sixOffDetails) {
       if (!detail.eligible) continue;
       const dateObj = new Date(detail.date + "T00:00:00Z");
+      // Pinned to OTWP. Every aggregate in this file sums `count` across rows, so once
+      // OTNP history exists these would silently double-count without a code filter.
+      // The combined OTWP+OTNP view belongs in the new analytics comparison, not here —
+      // the prediction model was calibrated on OTWP alone.
       const otwpEntries = await prisma.oTWPCache.findMany({
-        where: { date: dateObj },
+        where: { date: dateObj, code: "OTWP" },
       });
       last6OffTotal += otwpEntries.reduce((s, o) => s + o.count, 0);
     }
@@ -131,7 +135,7 @@ export async function GET(req: Request) {
     // Get today's OTWP if available
     const todayObj = new Date(date + "T00:00:00Z");
     const todayOtwpEntries = await prisma.oTWPCache.findMany({
-      where: { date: todayObj },
+      where: { date: todayObj, code: "OTWP" },
     });
     const todayOtwp = todayOtwpEntries.length > 0
       ? todayOtwpEntries.reduce((s, o) => s + o.count, 0)
@@ -147,7 +151,7 @@ export async function GET(req: Request) {
     try {
       const threeMonthsAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
       const allOtwp = await prisma.oTWPCache.findMany({
-        where: { date: { gte: threeMonthsAgo } },
+        where: { date: { gte: threeMonthsAgo }, code: "OTWP" },
         orderBy: { date: "asc" },
       });
 
@@ -202,8 +206,10 @@ export async function GET(req: Request) {
   let ytdNeeded: { platoon: string; total: number }[] = [];
   let ytdWorked: { platoon: string; total: number }[] = [];
   try {
+    // OTWP only, so this existing tally keeps meaning exactly what it did before the
+    // backfill. The 2025-vs-2026 comparison (both codes, both years) lands separately.
     const ytdData = await prisma.oTWPCache.findMany({
-      where: { date: { gte: yearStart } },
+      where: { date: { gte: yearStart }, code: "OTWP" },
     });
 
     // "Needed" — how many OT call-ins each on-shift platoon required
@@ -342,7 +348,7 @@ export async function GET(req: Request) {
       for (const rd of recentDates) {
         const dateObj = new Date(rd.date + "T00:00:00Z");
         const cached = await prisma.oTWPCache.findUnique({
-          where: { date_platoon_shift: { date: dateObj, platoon: plt, shift: rd.shift } },
+          where: { date_platoon_shift_code: { date: dateObj, platoon: plt, shift: rd.shift, code: "OTWP" } },
         });
         if (cached) {
           recentShiftCallIns.push({
