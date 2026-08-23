@@ -8,10 +8,16 @@ comparison on the existing analytics tab.
 **Counts only — names are explicitly out of scope** (user decision). This simplifies the
 scraper substantially; see step 3.
 
-**Status:** two scripts written, nothing run, no schema change applied, no data written.
+**Status:** code complete, nothing run against the database, no data scraped yet.
 
-- `scripts/discover-ot-codes.mjs` — tells you which OT codes exist. Run once.
+- `scripts/apply-migration.mjs` — runs a .sql file via the `pg` driver, so no psql needed.
 - `scripts/backfill-ot.mjs` — the actual backfill. Resumable, chunkable, dry-runnable.
+- `scripts/discover-ot-codes.mjs` — code inventory. Already served its purpose; keep for
+  the future.
+
+**Where to run what.** Claude Code's Bash tool caps a foreground command at 10 minutes, so
+the multi-hour backfills belong in a plain terminal, not inside a Claude session. Use Claude
+for setup, the `--validate` run, and troubleshooting; run the two long backfills yourself.
 
 ---
 
@@ -101,7 +107,7 @@ code String @default("OTWP")   // "OTWP" or "OTNP"
 **One manual step remains — run this against Railway before deploying or backfilling:**
 
 ```bash
-psql "$DATABASE_URL" -f prisma/manual-migrations/001_add_ot_code.sql
+node --env-file=.env scripts/apply-migration.mjs prisma/manual-migrations/001_add_ot_code.sql
 ```
 
 Idempotent, transactional, no data loss (existing rows are all OTWP, so backfilling
@@ -338,7 +344,7 @@ npx playwright install chromium
 #   DATABASE_URL   (Railway PUBLIC url, not *.railway.internal)
 
 # one-time schema step against Railway — the backfill refuses to run without it
-psql "$DATABASE_URL" -f prisma/manual-migrations/001_add_ot_code.sql
+node --env-file=.env scripts/apply-migration.mjs prisma/manual-migrations/001_add_ot_code.sql
 
 # step 0 is already resolved — codes are OTWP + OTNP, which is the script default
 node --env-file=.env scripts/backfill-ot.mjs --validate --from 2026-04-01 --to 2026-04-30 --limit 5
