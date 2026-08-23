@@ -8,7 +8,10 @@ comparison on the existing analytics tab.
 **Counts only — names are explicitly out of scope** (user decision). This simplifies the
 scraper substantially; see step 3.
 
-**Status:** code complete, nothing run against the database, no data scraped yet.
+**Status (updated 2026-08-23):** environment set up, schema migration applied to Railway,
+**all three risk gates cleared** — historical reach, OTNP validity, and the 2025 rotation epoch.
+**No backfill has been run yet**; the two long jobs are the only remaining work and are
+cleared to start.
 
 - `scripts/apply-migration.mjs` — runs a .sql file via the `pg` driver, so no psql needed.
 - `scripts/backfill-ot.mjs` — the actual backfill. Resumable, chunkable, dry-runnable.
@@ -23,20 +26,21 @@ for setup, the `--validate` run, and troubleshooting; run the two long backfills
 
 ## Why this is needed (the data gap)
 
-The app's first commit is **2026-03-30**. The nightly cron has only existed since then,
-and it only ever searches the literal string `OTWP`.
+⚠️ **This section's original gap table was wrong and has been replaced with measured data
+(2026-08-23).** It assumed 2026 was empty before the app's first commit on 2026-03-30. It
+isn't — 2026 is populated back to Jan 1. Do not re-derive coverage from commit dates; query it.
 
-| Range | Days | What's in `OTWPCache` |
+Measured against Railway, 2026-08-23:
+
+| Range | Days | What's actually in `OTWPCache` |
 |---|---|---|
-| 2025-01-01 → 2025-12-31 | 365 | **Nothing** — app didn't exist |
-| 2026-01-01 → 2026-03-29 | 88 | **Nothing** — app didn't exist |
-| 2026-03-30 → 2026-08-22 | 146 | OTWP counts only, no code breakdown |
-| OTNP (any date) | — | **Nothing, ever** |
+| 2025-01-01 → 2025-12-31 | 365 | **Nothing.** 0 rows. Confirmed. |
+| 2026-01-01 → 2026-08-23 | 234 | **Essentially complete** — 466 rows, 233 day + 233 night, only 2026-07-21 → 07-24 missing |
+| OTNP (any date) | — | **Nothing, ever.** Still true. |
 
-The cron's *design* does cover every calendar day (it scrapes "yesterday" nightly, so each
-date rolls through once). It just hasn't been running long enough.
+218 of those 466 rows are zero-count, which is normal — plenty of shifts needed nobody.
 
-Confirm real coverage before trusting that table — gaps from Railway downtime or expired
+Re-check coverage before trusting any of the above; gaps from Railway downtime or expired
 creds are invisible otherwise:
 
 ```sql
@@ -44,9 +48,13 @@ SELECT date_trunc('month', date) AS mo, count(*) AS rows, sum(count) AS otwp
 FROM "OTWPCache" GROUP BY 1 ORDER BY 1;
 ```
 
-**Both years need backfilling.** 2025 has nothing; 2026 is missing Jan–Mar entirely and
-has no code breakdown anywhere. Verified work list: **1,198 roster loads**
-(365 + 234 days × 2 shifts).
+**Both years still need a full pass, but for different reasons.** 2025 has nothing at all.
+2026 has complete OTWP but **zero OTNP**, and `backfill-ot.mjs` skips per
+`(date, platoon, shift, code)` — not per date — so every 2026 date still needs its roster
+loaded to collect OTNP. The 2026 run is *not* cheap just because OTWP is already there; it
+only gets faster per-load, searching one code instead of two.
+
+Work list: **~1,198 roster loads** (365 × 2 for 2025, 234 × 2 for 2026).
 
 ---
 
@@ -67,10 +75,12 @@ the future: if a new OT code is ever introduced, it's the tool that finds it.
 
 ---
 
-## Step 1 — Verify the 2025 rotation math
+## Step 1 — Verify the 2025 rotation math ✅ RESOLVED (2026-08-23)
 
-**The sharpest risk in this project.** It can silently invalidate all 730 of the 2025
-scrapes with no downstream symptom.
+**Was the sharpest risk in this project** — it could silently invalidate all 730 of the 2025
+scrapes with no downstream symptom. **Confirmed correct by the user on 2026-08-23** against
+five 2025 holiday dates (below). The epoch extrapolates backwards accurately; 2025 platoon
+attribution can be trusted.
 
 `src/lib/rotation.ts` derives the on-shift platoon from a 16-day modulo off a hardcoded
 epoch:
@@ -87,8 +97,21 @@ shifts each). **That proves the arithmetic, not the epoch.** If the real rotatio
 adjusted between 2025 and the epoch, every 2025 date resolves to the wrong platoon's
 roster and the whole year is quietly garbage.
 
-Check against reality: pick 3+ dates in 2025 the user remembers working and confirm the
-rotation names the right shift. Cross-check the platoon colours on
+Checked against reality — the user confirmed all five of these resolve to the right platoons:
+
+| 2025 date | | Day | Night |
+|---|---|---|---|
+| Jan 1 | New Year's Day | PLT-2 | PLT-3 |
+| Jul 1 | Canada Day | PLT-2 | PLT-4 |
+| Sep 1 | Labour Day | PLT-4 | PLT-1 |
+| Oct 31 | Halloween | PLT-2 | PLT-3 |
+| Dec 25 | Christmas Day | PLT-2 | PLT-4 |
+
+Five spread across the year is more than sufficient: a wrong epoch shifts the *entire*
+rotation, so it would have failed on the first date, not just some of them. (Jan 1 also
+matches the worked example in step 4 — day PLT-2, night PLT-3, called-in PLT-4.)
+
+To re-check in future, cross-reference the platoon colours on
 edmontonfirefighters.com/Calendar (yellow=1, red=2, blue=3, green=4).
 
 ---
@@ -104,14 +127,15 @@ code String @default("OTWP")   // "OTWP" or "OTNP"
 @@index([code, date])
 ```
 
-**One manual step remains — run this against Railway before deploying or backfilling:**
+✅ **Applied to Railway 2026-08-23.** Verified present: the `code` column, the
+`OTWPCache_date_platoon_shift_code_key` unique index, and `OTWPCache_code_date_idx`.
+All 466 pre-existing rows survived and read as `OTWP`.
 
 ```bash
 node --env-file=.env scripts/apply-migration.mjs prisma/manual-migrations/001_add_ot_code.sql
 ```
 
-Idempotent, transactional, no data loss (existing rows are all OTWP, so backfilling
-`code='OTWP'` keeps every row unique under the new key).
+Idempotent, transactional, no data loss — safe to re-run if you ever need to confirm state.
 
 *Why manual:* `package.json` deploys with `prisma db push --accept-data-loss`, which
 reshapes constraints on every Railway boot. Doing it explicitly first means `db push`
@@ -292,23 +316,27 @@ totals, `var(--platoon-N)` for platoon colours, bordered cards on `bg-surface`.
 
 ## Risks
 
-**Historical roster accuracy — the one assumption nothing has tested.** The claim "it's been
-scraping since March, so it works" doesn't cover this case: the cron only ever loads dates
-in a **−10 to +16 day window** (`src/lib/cron.ts`, `for (let i = -10; i <= 16; i++)`), and
-its OTWP passes reach back at most ~16 days via the last-6-off window. **The app has never
-once loaded a date more than ~16 days old.** Whether Telestaff serves a roster from 5 months
-ago — let alone 19 — with a working People Panel is genuinely unknown. Kronos systems
-commonly archive closed pay periods or degrade historical views.
+**Historical roster accuracy — ✅ RESOLVED 2026-08-23.** The concern was real: the cron only
+ever loads dates in a **−10 to +16 day window** (`src/lib/cron.ts`, `for (let i = -10; i <= 16; i++)`),
+so before this test the app had never once loaded a date more than ~16 days old. Kronos
+systems commonly archive closed pay periods or degrade historical views.
 
-The `--validate` flag settles it by re-scraping dates that already have counts and diffing:
+Two tests, both clean:
 
 ```bash
-node --env-file=.env scripts/backfill-ot.mjs --validate --from 2026-04-01 --to 2026-04-30
+# 5 months back — re-scrape dates that already have counts and diff. 10/10 matched, 0 failed.
+node --env-file=.env scripts/backfill-ot.mjs --validate --from 2026-04-01 --to 2026-04-30 --limit 5
+
+# 14 months back — nothing stored to diff against, so dry-run and check it returns real data.
+node --env-file=.env scripts/backfill-ot.mjs --from 2025-06-01 --to 2025-06-30 --limit 3 --dry-run
 ```
 
-Writes nothing, reports any mismatch. **Add `--limit 5` and it's ~10 minutes.** If it comes
-back clean, the assumption holds and the full run is safe. If it doesn't, that's ten
-minutes spent instead of ten hours.
+The `--validate` run matched all ten units, but note **only two of those ten were non-zero** —
+a `0 → 0` match is weak evidence, since an empty People Panel looks identical to a quiet shift.
+The 2025 dry-run is the stronger result: 6/6 units returned data, OTWP counts of 7 / 11 / 15 / 7 /
+0 / 1 and OTNP hits on three of six. **Telestaff serves 14-month-old rosters intact, and OTNP is a
+real code returning real counts.** Had the backfill run OTWP-only, those OTNP rows would have been
+silently lost.
 
 **Telestaff detection.** ~1,200 loads over several hours is ~3–4 req/min — no server-load
 concern for a system serving a whole department. The risk is *pattern*: one account pulling
@@ -325,15 +353,26 @@ split across 3–4 nights.
 ## Open questions for the user
 
 1. ~~Which OT codes, and was OTNP real?~~ **Resolved: OTWP + OTNP, confirmed 2026-08-22.**
-2. Railway public `DATABASE_URL` for the new machine.
-3. Has the 2025 rotation been checked against 3 remembered dates? (step 1 — still open, and
-   still the risk that silently poisons the whole year)
+2. ~~Railway public `DATABASE_URL` for the new machine.~~ **Resolved 2026-08-23** — pulled
+   from Railway project "better staff" (`DATABASE_PUBLIC_URL`, `hopper.proxy.rlwy.net:12433`)
+   into `.env`. Telestaff credentials are *not* in Railway — the app keeps them AES-encrypted
+   in the `User` table — so `TELESTAFF_USER`/`TELESTAFF_PASS` must be entered by hand.
+   ⚠️ If the password contains `#`, quote it: `TELESTAFF_PASS="pa#ss"`. Unquoted,
+   `node --env-file` treats `#` as a comment and silently truncates the value — the login
+   then fails for a reason nothing in the output explains.
+3. ~~Has the 2025 rotation been checked against 3 remembered dates?~~ **Resolved 2026-08-23** —
+   confirmed against five 2025 holiday dates, see step 1. This was the risk that could have
+   silently poisoned the whole year, and nothing in the scrape output could have caught it.
 4. Once real numbers exist — which cuts matter most (per-platoon? per-month? day-vs-night?
    per-code?).
 
 ---
 
 ## New machine setup
+
+✅ Done on this machine 2026-08-23 (`C:\dev\betterstff`), through the `--validate` step.
+Node here is **v22.19.0**, not the v24 assumed below — fine, `--env-file` needs ≥20.6.
+Only the two long backfills remain.
 
 ```bash
 git clone https://github.com/beezkneez/telstaff.git && cd telstaff
@@ -349,8 +388,11 @@ node --env-file=.env scripts/apply-migration.mjs prisma/manual-migrations/001_ad
 # step 0 is already resolved — codes are OTWP + OTNP, which is the script default
 node --env-file=.env scripts/backfill-ot.mjs --validate --from 2026-04-01 --to 2026-04-30 --limit 5
 node --env-file=.env scripts/backfill-ot.mjs --from 2025-01-01 --to 2025-12-31
-node --env-file=.env scripts/backfill-ot.mjs --from 2026-01-01 --to 2026-08-22
+node --env-file=.env scripts/backfill-ot.mjs --from 2026-01-01 --to 2026-08-23
 ```
+
+Runtime: 2025 ≈ 6.5h (730 units, both codes). 2026 ≈ 3.5–4h (468 units, OTNP only).
+Both resumable — Ctrl+C costs nothing, re-running skips completed work.
 
 Repo has no `tsx`/`ts-node` — scripts are plain `.mjs` run with bare `node`
 (v24 present; `--env-file` needs ≥20.6). Playwright and `pg` are already dependencies.
