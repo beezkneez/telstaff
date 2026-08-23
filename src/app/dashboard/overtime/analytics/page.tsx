@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import YtdComparison from "@/components/charts/YtdComparison";
 
 interface OvertimeData {
   date: string;
@@ -114,6 +115,9 @@ export default function AnalyticsPage() {
       </div>
 
       <div className="space-y-4">
+        {/* YTD comparison — current vs prior year over the same calendar window */}
+        <YtdComparison />
+
         {/* Prediction Factors */}
         {data.prediction?.factors && (
           <div className="bg-surface border border-border p-5 animate-fade-slide-up">

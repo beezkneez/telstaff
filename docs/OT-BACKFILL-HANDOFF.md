@@ -237,23 +237,47 @@ day = PLT-2, night = PLT-3, called-in = PLT-4.
 on the date it started. Existing code already does this; stay consistent or the two years
 won't be comparable.
 
-### The comparison
+### The comparison ✅ BUILT (2026-08-22)
 
-The analytics tab exists at `src/app/dashboard/overtime/analytics/page.tsx` and already has
-a **"YTD OT Tally"** card fed by `ytdNeeded`/`ytdWorked` from
-`src/app/api/overtime/route.ts` (~line 250, `date: { gte: yearStart }`).
+`GET /api/overtime/analytics` → `src/app/api/overtime/analytics/route.ts`.
+Rendered by `src/components/charts/YtdComparison.tsx`, mounted at the top of the existing
+analytics tab. **Compares equivalent windows** — Jan 1 → today's month/day in *both* years.
+Comparing a full prior year against a partial current year would manufacture a large fake
+decline.
 
-Extend it rather than rebuilding. **Compare equivalent periods** — Jan 1 → Aug 22 in both
-years, not full-2025 vs partial-2026, which would render a meaningless ~35% "drop".
+Ships: headline totals + delta %, monthly trend line, needed-by-platoon bars,
+received-by-platoon bars, stacked OTWP/OTNP by month, day-vs-night tiles.
 
-Worth showing, both for NEEDED and GOT CALLED IN:
+**Coverage guard.** The response carries `coverage.{current,prior}.{daysWithData,daysInWindow}`
+and the UI shows an amber INCOMPLETE DATA banner below 90%. Without it, a gap in the
+backfill reads as a real drop in overtime — which is exactly what the page would have shown
+before the backfill runs (2025 = 0 → "−100%").
 
-- Total YTD delta with % change, 2025 vs 2026
-- Per-platoon delta on both sides — the interesting question is whether a platoon
-  *needs* a lot of OT and whether it *receives* a lot, which are different platoons
-- Per-code split (OTWP vs OTNP) — brand new, no prior year of it existed
-- Month-over-month trend
-- Day-vs-night split
+### Charts
+
+Hand-rolled SVG in `src/components/charts/` — no charting dependency:
+
+- `TrendLineChart.tsx` — multi-series line, crosshair + tooltip, breaks the path at nulls
+  so a missing month is a hole rather than an interpolated line inventing a trend.
+- `GroupedBarChart.tsx` — grouped or stacked, per-mark hover, non-hovered marks dim.
+- `scale.ts` — **shared** y-axis ticks. Both charts had the same bug when this was
+  duplicated: the tick loop stopped one step below the data max (max 261, step 100 →
+  ceiling 200), so anything above the ceiling got a negative y and was clipped off the top
+  of the viewBox. It read as a mysterious gap in the line, not as an error. Shared so it
+  can only ever be wrong in one place.
+
+Colours validated with the dataviz palette checker against the dark surface (#0c1015):
+
+- **Platoon colours are unchanged and must stay unchanged** — they're the department's real
+  colours (yellow/red/blue/green). They pass CVD separation at ΔE 16.3 (deutan). Darkening
+  yellow to fix a cosmetic lightness-band warning *collapses* deutan separation to 5.2,
+  because darker yellow moves toward red for deuteranopes. Don't "fix" them.
+- Current vs prior year: ember + gray, prior dashed. Gray is deliberately low-chroma — it's
+  a recessive baseline, not a peer series.
+- OTWP vs OTNP: ember + blue, passes every check (ΔE 30.1).
+
+Charts carry `min-w-[560px]` inside `overflow-x-auto`, so on a phone they scroll rather
+than shrinking twelve month labels into a smear.
 
 Match existing conventions — `font-display` headings, `font-mono` figures, ember accent for
 totals, `var(--platoon-N)` for platoon colours, bordered cards on `bg-surface`.
