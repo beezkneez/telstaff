@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { decrypt } from "@/lib/encryption";
 import { getOnShiftPlatoons } from "@/lib/rotation";
+import { OT_CODES } from "@/lib/types";
 
 export async function POST() {
   const session = await getServerSession(authOptions);
@@ -92,24 +93,27 @@ export async function POST() {
           for (const r of results) {
             const dateObj = new Date(r.date + "T00:00:00Z");
 
-            if (r.dayShiftPlatoon && r.dayShiftCount >= 0) {
-              await prisma.oTWPCache.upsert({
-                where: {
-                  date_platoon_shift_code: { date: dateObj, platoon: r.dayShiftPlatoon, shift: "day", code: "OTWP" },
-                },
-                update: { count: r.dayShiftCount, scrapedAt: new Date() },
-                create: { date: dateObj, platoon: r.dayShiftPlatoon, shift: "day", code: "OTWP", count: r.dayShiftCount },
-              });
-            }
+            // One row per OT code, zeros included.
+            const writeCodes = async (
+              platoon: string,
+              shift: "day" | "night",
+              byCode: Record<string, number>
+            ) => {
+              for (const code of OT_CODES) {
+                const count = byCode[code] ?? 0;
+                await prisma.oTWPCache.upsert({
+                  where: { date_platoon_shift_code: { date: dateObj, platoon, shift, code } },
+                  update: { count, scrapedAt: new Date() },
+                  create: { date: dateObj, platoon, shift, code, count },
+                });
+              }
+            };
 
-            if (r.nightShiftPlatoon && r.nightShiftCount >= 0) {
-              await prisma.oTWPCache.upsert({
-                where: {
-                  date_platoon_shift_code: { date: dateObj, platoon: r.nightShiftPlatoon, shift: "night", code: "OTWP" },
-                },
-                update: { count: r.nightShiftCount, scrapedAt: new Date() },
-                create: { date: dateObj, platoon: r.nightShiftPlatoon, shift: "night", code: "OTWP", count: r.nightShiftCount },
-              });
+            if (r.dayShiftPlatoon) {
+              await writeCodes(r.dayShiftPlatoon, "day", r.dayShiftByCode);
+            }
+            if (r.nightShiftPlatoon) {
+              await writeCodes(r.nightShiftPlatoon, "night", r.nightShiftByCode);
             }
 
             scraped++;

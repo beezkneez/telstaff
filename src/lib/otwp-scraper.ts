@@ -1,8 +1,12 @@
 import { chromium, type Browser, type Page } from "playwright";
 import {
+  OT_CODES,
   PLATOON_ROSTER_VIEW_IDS,
   TELESTAFF_BASE_URL,
 } from "./types";
+
+export { OT_CODES };
+export type { OTCode } from "./types";
 
 let browser: Browser | null = null;
 
@@ -38,12 +42,18 @@ function formatDateForUrl(dateStr: string): string {
   return dateStr.replace(/-/g, "");
 }
 
+export interface OTCodeCounts {
+  total: number;
+  byCode: Record<string, number>;
+  names: string[];
+}
+
 async function scrapeOTWPForPlatoonDate(
   page: Page,
   platoon: string,
   date: string,
   isFirstLoad: boolean
-): Promise<{ count: number; names: string[] }> {
+): Promise<OTCodeCounts> {
   const viewId = PLATOON_ROSTER_VIEW_IDS[platoon];
   console.log(`[otwp] Scraping PLT-${platoon} on ${date}...`);
 
@@ -79,32 +89,54 @@ async function scrapeOTWPForPlatoonDate(
     await page.waitForTimeout(2000);
   }
 
-  // Search for OTWP
   const searchInput = page.locator('input[placeholder="Search"][aria-controls*="locatePerson"]');
   await searchInput.waitFor({ state: "visible", timeout: 10000 });
-  await searchInput.fill("");
-  await searchInput.fill("OTWP");
-  await page.waitForTimeout(3000);
 
-  // Count and collect the OTWP names
-  const names = await page.locator("a.nameSingleEditLink").allTextContents();
-  const count = names.length;
-  console.log(`[otwp] PLT-${platoon} on ${date}: ${count} OTWP`);
+  // Search each code explicitly rather than a single "OT" query. The People Panel search
+  // is a substring match, not a glob — "OT" would also match names containing "ot"
+  // (Scott, Elliot, Booth), making the row count meaningless. The roster load above is
+  // what costs ~10s; an extra search is ~3s.
+  const byCode: Record<string, number> = {};
+  const allNames: string[] = [];
 
-  // Close the people panel / clear search for next iteration
+  for (const code of OT_CODES) {
+    await searchInput.fill("");
+    await page.waitForTimeout(500);
+    await searchInput.fill(code);
+    await page.waitForTimeout(3000);
+
+    const names = (await page.locator("a.nameSingleEditLink").allTextContents()).map((n) =>
+      n.trim()
+    );
+    byCode[code] = names.length;
+    allNames.push(...names);
+  }
+
+  const total = Object.values(byCode).reduce((s, n) => s + n, 0);
+  console.log(
+    `[otwp] PLT-${platoon} on ${date}: ${total} call-ins (` +
+      OT_CODES.map((c) => `${c}=${byCode[c]}`).join(", ") +
+      ")"
+  );
+
+  // Clear the search for the next iteration
   await searchInput.fill("");
   await page.waitForTimeout(500);
 
-  return { count, names: names.map((n) => n.trim()) };
+  return { total, byCode, names: allNames };
 }
 
 export interface OTWPResult {
   date: string;
   dayShiftPlatoon: string;
+  /** Total call-ins across every OT code — this is the number the UI shows. */
   dayShiftCount: number;
+  /** Per-code breakdown, e.g. { OTWP: 9, OTNP: 2 }. */
+  dayShiftByCode: Record<string, number>;
   dayShiftNames: string[];
   nightShiftPlatoon: string;
   nightShiftCount: number;
+  nightShiftByCode: Record<string, number>;
   nightShiftNames: string[];
 }
 
@@ -123,8 +155,9 @@ export async function scrapeOTWPForDates(
 
     let isFirst = true;
     for (const entry of dates) {
-      let dayResult = { count: 0, names: [] as string[] };
-      let nightResult = { count: 0, names: [] as string[] };
+      const empty = (): OTCodeCounts => ({ total: 0, byCode: {}, names: [] });
+      let dayResult: OTCodeCounts = empty();
+      let nightResult: OTCodeCounts = empty();
 
       try {
         dayResult = await scrapeOTWPForPlatoonDate(
@@ -146,10 +179,12 @@ export async function scrapeOTWPForDates(
       results.push({
         date: entry.date,
         dayShiftPlatoon: entry.dayShiftPlatoon,
-        dayShiftCount: dayResult.count,
+        dayShiftCount: dayResult.total,
+        dayShiftByCode: dayResult.byCode,
         dayShiftNames: dayResult.names,
         nightShiftPlatoon: entry.nightShiftPlatoon,
-        nightShiftCount: nightResult.count,
+        nightShiftCount: nightResult.total,
+        nightShiftByCode: nightResult.byCode,
         nightShiftNames: nightResult.names,
       });
 

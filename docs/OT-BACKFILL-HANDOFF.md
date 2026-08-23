@@ -117,23 +117,42 @@ rewriting the deploy script — a bigger change than this task warrants.
 `scripts/backfill-ot.mjs` checks `information_schema` on startup and refuses to run until
 the column exists, so OTWP and OTNP can't silently overwrite each other.
 
-### Every existing consumer is pinned to `code: "OTWP"`
+### Both codes count as call-ins, everywhere
 
-All of these aggregate with `sum(count)` and would have **double-counted** the moment OTNP
-history landed — the most likely way to ship a silently wrong number. Each now filters
-explicitly, so current behaviour is byte-identical after the backfill:
+**User decision, 2026-08-22:** OTNP is counted alongside OTWP throughout. Both mean the
+shift was short and somebody was called in off their days off, so there is no reason to
+treat them differently — including in the prediction model.
 
-- `src/app/api/overtime/route.ts` — YTD tallies, prediction inputs
-  (`last6OffTotal`, `todayOtwp`, `historicalAvgPerShift`, trend), `recentShiftCallIns`
-- `src/app/api/overtime/otwp/route.ts` — cache reads + writes
-- `src/app/api/admin/backfill/route.ts` — upserts
-- `src/lib/cron.ts` — `scrapeAndCacheOTWP` upserts
+*(An earlier revision pinned everything to OTWP to preserve prior behaviour. That was
+reversed — it split a single real-world concept across two numbers.)*
 
-**This is a deliberate decision to revisit in step 4.** The prediction model was calibrated
-on OTWP alone, so quietly folding OTNP into it would change predictions with no way to tell
-whether they got better or worse. The combined OTWP+OTNP view belongs in the new comparison
-UI, where it's explicit. Once there's real OTNP data, decide whether prediction should use
-both.
+Consequences, all implemented:
+
+- **The nightly cron now scrapes both codes.** Non-negotiable once history includes OTNP:
+  the backfill fills OTNP for 2025–2026, but if the cron kept scraping OTWP only, every new
+  date would carry one code while historical dates carried two. The trend calculation
+  compares recent vs prior weeks and would read that gap as a **real decline in overtime**.
+- **Averages are per distinct SHIFT, not per row.** There is now one row per
+  `(date, platoon, shift, code)`, so dividing a sum by row count divides by the number of
+  codes and halves the average. `historicalAvgPerShift` and the recent-vs-prior trend both
+  group back down to distinct shifts first. This matters most across the rollout boundary,
+  where older rows have one row per shift and newer rows have two.
+- **Every code is written on every scrape, including zero counts.** A missing row is
+  indistinguishable from "not scraped yet" to the cache-hit check in
+  `/api/overtime/otwp`, which would otherwise re-scrape that date forever.
+- **A cache hit requires every code present**, not just one — otherwise a date scraped
+  before OTNP existed reads as cached and reports a total that silently omits it.
+- `OTWPResult.dayShiftCount` / `nightShiftCount` are now **totals across all codes** (what
+  the UI shows), with `dayShiftByCode` / `nightShiftByCode` carrying the split.
+- OTNP names flow into the call-in list position tracking (`updateFromOTWP`) the same as
+  OTWP names, which follows from OTNP being a call-in.
+
+`OT_CODES` lives in `src/lib/types.ts`, not `otwp-scraper.ts`, so API routes can import it
+without pulling Playwright into the server bundle.
+
+Touched: `src/lib/otwp-scraper.ts`, `src/lib/cron.ts`, `src/lib/types.ts`,
+`src/app/api/overtime/route.ts`, `src/app/api/overtime/otwp/route.ts`,
+`src/app/api/admin/backfill/route.ts`.
 
 Untouched on purpose: `ShiftNote` and `CallInHistory` also have a `date_platoon_shift` key.
 Different models — leave them alone.

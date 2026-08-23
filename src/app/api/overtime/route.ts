@@ -122,12 +122,11 @@ export async function GET(req: Request) {
     for (const detail of sixOffDetails) {
       if (!detail.eligible) continue;
       const dateObj = new Date(detail.date + "T00:00:00Z");
-      // Pinned to OTWP. Every aggregate in this file sums `count` across rows, so once
-      // OTNP history exists these would silently double-count without a code filter.
-      // The combined OTWP+OTNP view belongs in the new analytics comparison, not here —
-      // the prediction model was calibrated on OTWP alone.
+      // Sums ALL OT codes. OTWP and OTNP both mean the shift was short and somebody got
+      // called in off their days off, so both count toward call-in totals and toward the
+      // prediction. The per-code split lives in the analytics comparison.
       const otwpEntries = await prisma.oTWPCache.findMany({
-        where: { date: dateObj, code: "OTWP" },
+        where: { date: dateObj },
       });
       last6OffTotal += otwpEntries.reduce((s, o) => s + o.count, 0);
     }
@@ -135,7 +134,7 @@ export async function GET(req: Request) {
     // Get today's OTWP if available
     const todayObj = new Date(date + "T00:00:00Z");
     const todayOtwpEntries = await prisma.oTWPCache.findMany({
-      where: { date: todayObj, code: "OTWP" },
+      where: { date: todayObj },
     });
     const todayOtwp = todayOtwpEntries.length > 0
       ? todayOtwpEntries.reduce((s, o) => s + o.count, 0)
@@ -151,13 +150,21 @@ export async function GET(req: Request) {
     try {
       const threeMonthsAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
       const allOtwp = await prisma.oTWPCache.findMany({
-        where: { date: { gte: threeMonthsAgo }, code: "OTWP" },
+        where: { date: { gte: threeMonthsAgo } },
         orderBy: { date: "asc" },
       });
 
       if (allOtwp.length > 0) {
+        // Average per SHIFT, not per row. There is now one row per (shift, code), so
+        // dividing by row count would divide by the number of codes and halve the
+        // average. Group back down to distinct shifts first.
+        const perShift = new Map<string, number>();
+        for (const o of allOtwp) {
+          const key = `${o.date.toISOString().split("T")[0]}|${o.platoon}|${o.shift}`;
+          perShift.set(key, (perShift.get(key) || 0) + o.count);
+        }
         const total = allOtwp.reduce((s, o) => s + o.count, 0);
-        historicalAvgPerShift = total / allOtwp.length;
+        historicalAvgPerShift = total / perShift.size;
 
         // Calculate trend: compare last 2 weeks vs 2 weeks before that
         const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
@@ -166,9 +173,22 @@ export async function GET(req: Request) {
         const recent = allOtwp.filter((o) => o.date >= twoWeeksAgo);
         const prior = allOtwp.filter((o) => o.date >= fourWeeksAgo && o.date < twoWeeksAgo);
 
+        // Average per distinct shift, not per row — same reason as above, and it matters
+        // more here. Rows written before the OTNP rollout have one row per shift while
+        // newer rows have two, so dividing by row count would make the recent window
+        // look artificially low and report a "falling" trend that never happened.
+        const avgPerShift = (rows: typeof allOtwp) => {
+          const shifts = new Set(
+            rows.map((o) => `${o.date.toISOString().split("T")[0]}|${o.platoon}|${o.shift}`)
+          );
+          return shifts.size === 0
+            ? 0
+            : rows.reduce((s, o) => s + o.count, 0) / shifts.size;
+        };
+
         if (recent.length > 0 && prior.length > 0) {
-          const recentAvg = recent.reduce((s, o) => s + o.count, 0) / recent.length;
-          const priorAvg = prior.reduce((s, o) => s + o.count, 0) / prior.length;
+          const recentAvg = avgPerShift(recent);
+          const priorAvg = avgPerShift(prior);
           const change = (recentAvg - priorAvg) / (priorAvg || 1);
 
           if (change > 0.15) recentTrend = "rising";
@@ -206,10 +226,9 @@ export async function GET(req: Request) {
   let ytdNeeded: { platoon: string; total: number }[] = [];
   let ytdWorked: { platoon: string; total: number }[] = [];
   try {
-    // OTWP only, so this existing tally keeps meaning exactly what it did before the
-    // backfill. The 2025-vs-2026 comparison (both codes, both years) lands separately.
+    // All OT codes — OTWP and OTNP alike are call-ins against a short shift.
     const ytdData = await prisma.oTWPCache.findMany({
-      where: { date: { gte: yearStart }, code: "OTWP" },
+      where: { date: { gte: yearStart } },
     });
 
     // "Needed" — how many OT call-ins each on-shift platoon required
@@ -347,15 +366,16 @@ export async function GET(req: Request) {
       const recentDates = getRecentCompletedShifts(todayStr, plt, 2);
       for (const rd of recentDates) {
         const dateObj = new Date(rd.date + "T00:00:00Z");
-        const cached = await prisma.oTWPCache.findUnique({
-          where: { date_platoon_shift_code: { date: dateObj, platoon: plt, shift: rd.shift, code: "OTWP" } },
+        // Sum across codes — one row per (shift, code), and every code counts as a call-in.
+        const cachedRows = await prisma.oTWPCache.findMany({
+          where: { date: dateObj, platoon: plt, shift: rd.shift },
         });
-        if (cached) {
+        if (cachedRows.length > 0) {
           recentShiftCallIns.push({
             platoon: plt,
             shift: rd.shift,
             date: rd.date,
-            otwpCount: cached.count,
+            otwpCount: cachedRows.reduce((s, o) => s + o.count, 0),
           });
         } else {
           recentShiftCallIns.push({

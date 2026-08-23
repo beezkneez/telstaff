@@ -2,6 +2,7 @@ import cron from "node-cron";
 import { prisma } from "./prisma";
 import { decrypt } from "./encryption";
 import { getOnShiftPlatoons, getLast6Off, getRecentCompletedShifts } from "./rotation";
+import { OT_CODES } from "./types";
 import type { StationStaffing } from "./types";
 
 let initialized = false;
@@ -96,53 +97,35 @@ async function scrapeAndCacheOTWP(
       const r = results[0];
       const dateObj = new Date(date + "T00:00:00Z");
 
-      // The nightly scrape only ever searches OTWP, so it writes OTWP rows explicitly.
-      // OTNP history comes from scripts/backfill-ot.mjs; if this cron is ever extended
-      // to scrape OTNP too, add a second upsert with code: "OTNP".
-      if (r.dayShiftCount >= 0 && shifts.dayShift) {
-        await prisma.oTWPCache.upsert({
-          where: {
-            date_platoon_shift_code: {
-              date: dateObj,
-              platoon: shifts.dayShift,
-              shift: "day",
-              code: "OTWP",
+      // One row per OT code. Every code must be written on every scrape, including
+      // zero counts — a missing row is indistinguishable from "not scraped yet" to the
+      // cache-hit check in /api/overtime/otwp, which would re-scrape forever.
+      const writeCodes = async (
+        platoon: string,
+        shift: "day" | "night",
+        byCode: Record<string, number>
+      ) => {
+        for (const code of OT_CODES) {
+          const count = byCode[code] ?? 0;
+          await prisma.oTWPCache.upsert({
+            where: {
+              date_platoon_shift_code: { date: dateObj, platoon, shift, code },
             },
-          },
-          update: { count: r.dayShiftCount, scrapedAt: new Date() },
-          create: {
-            date: dateObj,
-            platoon: shifts.dayShift,
-            shift: "day",
-            code: "OTWP",
-            count: r.dayShiftCount,
-          },
-        });
-      }
+            update: { count, scrapedAt: new Date() },
+            create: { date: dateObj, platoon, shift, code, count },
+          });
+        }
+      };
 
-      if (r.nightShiftCount >= 0 && shifts.nightShift) {
-        await prisma.oTWPCache.upsert({
-          where: {
-            date_platoon_shift_code: {
-              date: dateObj,
-              platoon: shifts.nightShift,
-              shift: "night",
-              code: "OTWP",
-            },
-          },
-          update: { count: r.nightShiftCount, scrapedAt: new Date() },
-          create: {
-            date: dateObj,
-            platoon: shifts.nightShift,
-            shift: "night",
-            code: "OTWP",
-            count: r.nightShiftCount,
-          },
-        });
+      if (shifts.dayShift) {
+        await writeCodes(shifts.dayShift, "day", r.dayShiftByCode);
+      }
+      if (shifts.nightShift) {
+        await writeCodes(shifts.nightShift, "night", r.nightShiftByCode);
       }
 
       console.log(
-        `[cron] Cached OTWP for ${date}: day=${r.dayShiftCount} night=${r.nightShiftCount}`
+        `[cron] Cached OT call-ins for ${date}: day=${r.dayShiftCount} night=${r.nightShiftCount}`
       );
     }
   } catch (err) {

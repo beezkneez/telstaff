@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { decrypt } from "@/lib/encryption";
 import { getOnShiftPlatoons, getLast6Off, getRecentCompletedShifts } from "@/lib/rotation";
+import { OT_CODES } from "@/lib/types";
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -66,34 +67,25 @@ export async function GET(req: Request) {
 
     for (const entry of scrapeList) {
       const dateObj = new Date(entry.date + "T00:00:00Z");
-      const dayCache = await prisma.oTWPCache.findUnique({
-        where: {
-          date_platoon_shift_code: {
-            date: dateObj,
-            platoon: entry.dayShiftPlatoon,
-            shift: "day",
-            code: "OTWP",
-          },
-        },
+      // A cache hit needs EVERY code present for the shift, not just one. Otherwise a
+      // date scraped before OTNP existed would read as cached and report a total that
+      // silently omits it.
+      const dayRows = await prisma.oTWPCache.findMany({
+        where: { date: dateObj, platoon: entry.dayShiftPlatoon, shift: "day" },
       });
-      const nightCache = await prisma.oTWPCache.findUnique({
-        where: {
-          date_platoon_shift_code: {
-            date: dateObj,
-            platoon: entry.nightShiftPlatoon,
-            shift: "night",
-            code: "OTWP",
-          },
-        },
+      const nightRows = await prisma.oTWPCache.findMany({
+        where: { date: dateObj, platoon: entry.nightShiftPlatoon, shift: "night" },
       });
+      const hasAllCodes = (rows: { code: string }[]) =>
+        OT_CODES.every((c) => rows.some((r) => r.code === c));
 
-      if (dayCache && nightCache) {
+      if (hasAllCodes(dayRows) && hasAllCodes(nightRows)) {
         results.push({
           date: entry.date,
           dayShiftPlatoon: entry.dayShiftPlatoon,
-          dayShiftCount: dayCache.count,
+          dayShiftCount: dayRows.reduce((s, o) => s + o.count, 0),
           nightShiftPlatoon: entry.nightShiftPlatoon,
-          nightShiftCount: nightCache.count,
+          nightShiftCount: nightRows.reduce((s, o) => s + o.count, 0),
         });
       } else {
         allCached = false;
@@ -156,45 +148,28 @@ export async function GET(req: Request) {
     // Also store in DB for other users
     for (const r of results) {
       const dateObj = new Date(r.date + "T00:00:00Z");
+      // One row per code, zeros included — a missing row reads as "never scraped" to the
+      // cache check above and would cause an endless re-scrape.
+      const writeCodes = async (
+        platoon: string,
+        shift: "day" | "night",
+        byCode: Record<string, number>
+      ) => {
+        for (const code of OT_CODES) {
+          const count = byCode[code] ?? 0;
+          await prisma.oTWPCache.upsert({
+            where: { date_platoon_shift_code: { date: dateObj, platoon, shift, code } },
+            update: { count, scrapedAt: new Date() },
+            create: { date: dateObj, platoon, shift, code, count },
+          });
+        }
+      };
+
       if (r.dayShiftPlatoon) {
-        await prisma.oTWPCache.upsert({
-          where: {
-            date_platoon_shift_code: {
-              date: dateObj,
-              platoon: r.dayShiftPlatoon,
-              shift: "day",
-              code: "OTWP",
-            },
-          },
-          update: { count: r.dayShiftCount, scrapedAt: new Date() },
-          create: {
-            date: dateObj,
-            platoon: r.dayShiftPlatoon,
-            shift: "day",
-            code: "OTWP",
-            count: r.dayShiftCount,
-          },
-        });
+        await writeCodes(r.dayShiftPlatoon, "day", r.dayShiftByCode);
       }
       if (r.nightShiftPlatoon) {
-        await prisma.oTWPCache.upsert({
-          where: {
-            date_platoon_shift_code: {
-              date: dateObj,
-              platoon: r.nightShiftPlatoon,
-              shift: "night",
-              code: "OTWP",
-            },
-          },
-          update: { count: r.nightShiftCount, scrapedAt: new Date() },
-          create: {
-            date: dateObj,
-            platoon: r.nightShiftPlatoon,
-            shift: "night",
-            code: "OTWP",
-            count: r.nightShiftCount,
-          },
-        });
+        await writeCodes(r.nightShiftPlatoon, "night", r.nightShiftByCode);
       }
     }
 
