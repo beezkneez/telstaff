@@ -28,12 +28,13 @@ async function getSystemCredentials(): Promise<{
   };
 }
 
-async function scrapeAndCacheRoster(
+// Returns true when the scrape produced stations and they were saved.
+export async function scrapeAndCacheRoster(
   username: string,
   password: string,
   platoon: string,
   date: string
-): Promise<void> {
+): Promise<boolean> {
   try {
     const { scrapeRoster } = await import("./scraper");
     const stations = await scrapeRoster(username, password, platoon, date);
@@ -66,8 +67,10 @@ async function scrapeAndCacheRoster(
     console.log(
       `[cron] Cached ${stations.length} stations for PLT-${platoon} on ${date}`
     );
+    return stations.length > 0;
   } catch (err) {
     console.error(`[cron] Failed roster scrape PLT-${platoon} ${date}:`, err);
+    return false;
   }
 }
 

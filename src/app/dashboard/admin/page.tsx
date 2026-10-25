@@ -570,6 +570,12 @@ export default function AdminPage() {
                 >
                   Review List
                 </a>
+                <a
+                  href="/dashboard/admin/truck-history"
+                  className="px-3 py-1.5 bg-platoon-4/20 border border-platoon-4/30 text-platoon-4 font-mono text-[12px] tracking-wider uppercase hover:bg-platoon-4/30 transition-all"
+                >
+                  Truck History
+                </a>
                 <button
                   onClick={backfillYTD}
                   className="px-3 py-1.5 bg-ember/20 border border-ember/30 text-ember font-mono text-[12px] tracking-wider uppercase hover:bg-ember/30 transition-all"
