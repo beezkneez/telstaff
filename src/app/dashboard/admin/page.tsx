@@ -541,11 +541,11 @@ export default function AdminPage() {
         {/* Cache */}
         {cacheStats && (
           <div className="bg-surface border border-border animate-fade-slide-up delay-150">
-            <div className="px-4 py-3 border-b border-border bg-surface-raised/50 flex items-center justify-between">
+            <div className="px-4 py-3 border-b border-border bg-surface-raised/50 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-lg font-bold tracking-[0.15em] uppercase">
                 Cache
               </h2>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   onClick={importCallInList}
                   className="px-3 py-1.5 bg-success/20 border border-success/30 text-success font-mono text-[12px] tracking-wider uppercase hover:bg-success/30 transition-all"
