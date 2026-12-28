@@ -157,12 +157,23 @@ export async function runNightlyScrape(): Promise<void> {
 
   console.log(`[cron] Scraping ${dates.length} dates × 4 platoons...`);
 
-  // Scrape all 4 platoons for each date
-  for (const date of dates) {
+  // Scrape all 4 platoons for each date. If the first 4 roster scrapes in a row all fail the
+  // login is almost certainly broken (stale password or Telestaff changed its login page),
+  // so stop instead of burning ~30s per remaining date/platoon on timeouts.
+  let consecutiveFailures = 0;
+  let aborted = false;
+  outer: for (const date of dates) {
     for (const platoon of ["1", "2", "3", "4"]) {
-      await scrapeAndCacheRoster(creds.username, creds.password, platoon, date);
+      const ok = await scrapeAndCacheRoster(creds.username, creds.password, platoon, date);
+      consecutiveFailures = ok ? 0 : consecutiveFailures + 1;
+      if (consecutiveFailures >= 4) {
+        console.error("[cron] 4 roster scrapes in a row failed - login likely broken (stale Telestaff password or changed login page). Aborting nightly scrape.");
+        aborted = true;
+        break outer;
+      }
     }
   }
+  if (aborted) return;
 
   // Scrape OTWP for today + yesterday + each platoon's last 6-off eligible days
   const otwpDatesScraped = new Set<string>();

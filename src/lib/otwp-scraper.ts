@@ -1,4 +1,5 @@
 import { chromium, type Browser, type Page } from "playwright";
+import { fillLoginForm } from "./telestaff-login";
 import {
   OT_CODES,
   PLATOON_ROSTER_VIEW_IDS,
@@ -22,9 +23,7 @@ async function login(page: Page, username: string, password: string): Promise<vo
     waitUntil: "domcontentloaded",
     timeout: 30000,
   });
-  await page.fill("#username", username);
-  await page.fill("#password", password);
-  await page.getByRole("button", { name: "Sign In" }).click();
+  await fillLoginForm(page, username, password);
   await page.waitForFunction(
     () => !window.location.href.includes("/login"),
     { timeout: 30000 }

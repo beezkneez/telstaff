@@ -173,7 +173,7 @@ export default function TruckHistoryPage() {
     const res = await fetch("/api/admin/truck-history", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "scrape", platoons, from: range.from, to: range.to, force }),
+      body: JSON.stringify({ action: "scrape", platoons, station, from: range.from, to: range.to, force }),
     });
     const d = await res.json();
     if (d.job) setJob(d.job);

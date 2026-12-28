@@ -44,3 +44,6 @@ next-env.d.ts
 
 # scratch / discovery artifacts
 /scratch
+
+# backfill run logs
+/logs

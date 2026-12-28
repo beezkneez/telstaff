@@ -78,7 +78,7 @@ export async function GET(req: Request) {
 
   const [{ people, trucks }, { expected, missing }] = await Promise.all([
     aggregateTruckHistory(q),
-    findMissingDays(q.platoons, q.from, q.to),
+    findMissingDays(q.platoons, q.from, q.to, q.station),
   ]);
 
   const body: TruckHistoryResponse = {
@@ -117,13 +117,13 @@ export async function POST(req: Request) {
     );
   }
 
-  const parsed = parseQuery({ ...body, station: "all" });
+  const parsed = parseQuery(body);
   if (parsed.error) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const q = parsed.query!;
 
   // A roster scrape covers every station at once, so the station choice doesn't matter
   // here. "force" re-scrapes days that are already saved.
-  const { expected, missing } = await findMissingDays(q.platoons, q.from, q.to);
+  const { expected, missing } = await findMissingDays(q.platoons, q.from, q.to, q.station);
   const days = body.force ? expected : missing;
   if (days.length === 0) {
     return NextResponse.json({ started: false, message: "Every shift in this range is already saved", job: getJobStatus() });

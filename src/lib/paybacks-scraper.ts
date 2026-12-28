@@ -1,4 +1,5 @@
 import { chromium, type Browser, type Page } from "playwright";
+import { fillLoginForm } from "./telestaff-login";
 import { TELESTAFF_BASE_URL } from "./types";
 
 let browser: Browser | null = null;
@@ -38,9 +39,7 @@ export async function scrapePaybacks(
       waitUntil: "domcontentloaded",
       timeout: 30000,
     });
-    await page.fill("#username", username);
-    await page.fill("#password", password);
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await fillLoginForm(page, username, password);
     await page.waitForFunction(
       () => !window.location.href.includes("/login"),
       { timeout: 30000 }

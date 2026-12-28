@@ -38,14 +38,40 @@ export function onShiftDays(platoons: string[], from: string, to: string) {
   return out;
 }
 
-// Which on-shift days have no saved roster yet.
-export async function findMissingDays(platoons: string[], from: string, to: string) {
+// Which on-shift days have no *final* saved roster yet. The nightly job saves rosters up to
+// 16 days ahead, so a row scraped before its date is a forecast, not who actually rode.
+// Those count as missing until a scrape from on/after the shift replaces them. When a
+// station is given, a day only counts as saved if that station's row exists.
+export async function findMissingDays(
+  platoons: string[],
+  from: string,
+  to: string,
+  station: number | null = null
+) {
   const expected = onShiftDays(platoons, from, to);
   const saved = await prisma.staffingCache.groupBy({
     by: ["date", "platoon"],
-    where: { platoon: { in: platoons }, date: { gte: toDbDate(from), lte: toDbDate(to) } },
+    where: {
+      platoon: { in: platoons },
+      date: { gte: toDbDate(from), lte: toDbDate(to) },
+      ...(station != null ? { station } : {}),
+    },
+    _max: { scrapedAt: true },
   });
-  const have = new Set(saved.map((s) => `${s.platoon}:${fromDbDate(s.date)}`));
+  const today = todayEdmonton();
+  const HOUR = 3600_000;
+  const have = new Set(
+    saved
+      .filter((s) => {
+        const d = fromDbDate(s.date);
+        // past dates: scraped after that date ended (~Edmonton midnight = 00:00Z + 31h);
+        // today/future: scraped on the day itself (~00:00Z + 7h)
+        const cutoff = s.date.getTime() + (d < today ? 31 : 7) * HOUR;
+        const at = s._max.scrapedAt;
+        return at != null && at.getTime() >= cutoff;
+      })
+      .map((s) => `${s.platoon}:${fromDbDate(s.date)}`)
+  );
   const missing = expected.filter((e) => !have.has(`${e.platoon}:${e.date}`));
   return { expected, missing };
 }

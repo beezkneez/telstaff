@@ -116,9 +116,15 @@ function fmtDuration(ms) {
 // ---------------------------------------------------------------------------
 async function login(page, username, password) {
   await page.goto(`${BASE_URL}/telestaff/login`, { waitUntil: "domcontentloaded", timeout: 30000 });
-  await page.fill("#username", username);
-  await page.fill("#password", password);
-  await page.getByRole("button", { name: "Sign In" }).click();
+  // UKG login redesign (Nov 2026): no stable input ids, button reads "Sign in".
+  const user = page.locator('#username, input[name^="ukg-input-id"][type="text"]').first();
+  const pass = page.locator('#password, input[name^="ukg-input-id"][type="password"]').first();
+  await user.waitFor({ state: "visible", timeout: 30000 });
+  await user.fill(username);
+  await pass.fill(password);
+  const visibleBtn = page.getByRole("button", { name: /sign in/i }).filter({ visible: true });
+  if (await visibleBtn.count()) await visibleBtn.first().click({ timeout: 10000 }).catch(() => pass.press("Enter"));
+  else await pass.press("Enter");
   await page.waitForFunction(() => !window.location.href.includes("/login"), { timeout: 30000 });
   log("Logged in");
 }

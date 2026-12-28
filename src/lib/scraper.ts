@@ -4,6 +4,7 @@ import {
   PLATOON_ROSTER_VIEW_IDS,
   TELESTAFF_BASE_URL,
 } from "./types";
+import { fillLoginForm } from "./telestaff-login";
 
 let browser: Browser | null = null;
 
@@ -26,11 +27,8 @@ async function login(
   });
   console.log("[scraper] Login page loaded");
 
-  await page.fill("#username", username);
-  await page.fill("#password", password);
-  console.log("[scraper] Credentials filled, clicking Sign In...");
-
-  await page.getByRole("button", { name: "Sign In" }).click();
+  await fillLoginForm(page, username, password);
+  console.log("[scraper] Credentials submitted");
 
   await page.waitForFunction(
     () => !window.location.href.includes("/login"),
