@@ -267,16 +267,10 @@ export function initCron(): void {
     runTodayShiftScrape("day").catch((err) => console.error("[cron] 6:30 AM error:", err));
   }, { timezone: tz });
 
-  // 7:00 AM MT (targeted — today's day shift, shift start)
-  cron.schedule("0 7 * * *", () => {
-    console.log("[cron] Running 7 AM day-shift scrape...");
-    runTodayShiftScrape("day").catch((err) => console.error("[cron] 7 AM error:", err));
-  }, { timezone: tz });
-
-  // 8:00 AM MT (targeted — today's day shift, post-arrival book-offs)
-  cron.schedule("0 8 * * *", () => {
-    console.log("[cron] Running 8 AM day-shift scrape...");
-    runTodayShiftScrape("day").catch((err) => console.error("[cron] 8 AM error:", err));
+  // 7:05 AM MT (targeted — today's day shift, last-minute changes before 08:00)
+  cron.schedule("5 7 * * *", () => {
+    console.log("[cron] Running 7:05 AM day-shift scrape...");
+    runTodayShiftScrape("day").catch((err) => console.error("[cron] 7:05 AM error:", err));
   }, { timezone: tz });
 
   // 4:30 PM MT (targeted — tonight's night shift, pre-shift)
@@ -285,19 +279,13 @@ export function initCron(): void {
     runTodayShiftScrape("night").catch((err) => console.error("[cron] 4:30 PM error:", err));
   }, { timezone: tz });
 
-  // 5:00 PM MT (targeted — tonight's night shift, shift start)
-  cron.schedule("0 17 * * *", () => {
-    console.log("[cron] Running 5 PM night-shift scrape...");
-    runTodayShiftScrape("night").catch((err) => console.error("[cron] 5 PM error:", err));
+  // 5:05 PM MT (targeted — tonight's night shift, last-minute changes before 18:00)
+  cron.schedule("5 17 * * *", () => {
+    console.log("[cron] Running 5:05 PM night-shift scrape...");
+    runTodayShiftScrape("night").catch((err) => console.error("[cron] 5:05 PM error:", err));
   }, { timezone: tz });
 
-  // 6:00 PM MT (targeted — tonight's night shift, post-arrival book-offs)
-  cron.schedule("0 18 * * *", () => {
-    console.log("[cron] Running 6 PM night-shift scrape...");
-    runTodayShiftScrape("night").catch((err) => console.error("[cron] 6 PM error:", err));
-  }, { timezone: tz });
-
-  console.log("[cron] Scheduled: 3 AM (full), 6:30/7/8 AM (day), 4:30/5/6 PM (night) (America/Edmonton)");
+  console.log("[cron] Scheduled: 3 AM (full), 6:30/7:05 AM (day), 4:30/5:05 PM (night) (America/Edmonton)");
 
   // Run immediately on startup if no recent data
   setTimeout(() => {
